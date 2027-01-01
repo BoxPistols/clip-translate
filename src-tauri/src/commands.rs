@@ -1,6 +1,6 @@
 use crate::deepl::{DeepLClient, DeepLUsage};
 use crate::detect;
-use crate::storage::{AppSettings, Storage, TranslationEntry};
+use crate::storage::{AppSettings, Provider, Storage, TranslationEntry};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
@@ -26,33 +26,42 @@ pub async fn translate_text(
     target_lang: String,
     state: State<'_, AppState>,
 ) -> Result<String, String> {
-    let api_key = {
+    let settings = {
         let storage = state.storage.lock().map_err(|e| e.to_string())?;
-        storage.get_settings().deepl_api_key
+        storage.get_settings()
     };
 
-    if api_key.is_empty() {
-        return Err("APIキーが設定されていません。設定画面からDeepL APIキーを入力してください。".to_string());
+    if settings.is_configured_key(&text) {
+        return Err("設定済みの API キーは翻訳できません。原文をコピーしてください。".into());
     }
 
-    // Map short codes to DeepL codes
-    let deepl_target = match target_lang.as_str() {
-        "en" => "EN",
-        "ja" => "JA",
-        other => other,
-    };
+    let result = if settings.provider == Provider::DeepL {
+        let api_key = &settings.deepl_api_key;
+        if api_key.is_empty() {
+            return Err("APIキーが設定されていません。設定画面からDeepL APIキーを入力してください。".to_string());
+        }
 
-    let deepl_source = match source_lang.as_str() {
-        "en" => Some("EN"),
-        "ja" => Some("JA"),
-        _ => None,
-    };
+        // Map short codes to DeepL codes
+        let deepl_target = match target_lang.as_str() {
+            "en" => "EN",
+            "ja" => "JA",
+            other => other,
+        };
 
-    let result = state
-        .deepl
-        .translate(&api_key, &text, deepl_source, deepl_target)
-        .await
-        .map_err(|e| e.to_string())?;
+        let deepl_source = match source_lang.as_str() {
+            "en" => Some("EN"),
+            "ja" => Some("JA"),
+            _ => None,
+        };
+
+        state
+            .deepl
+            .translate(api_key, &text, deepl_source, deepl_target)
+            .await
+            .map_err(|e| e.to_string())?
+    } else {
+        crate::openai::translate(&settings, &text, &target_lang).await?
+    };
 
     // Save to history
     {
@@ -110,7 +119,7 @@ pub fn save_settings(
 
     // Save settings
     {
-        let storage = state.storage.lock().map_err(|e| e.to_string())?;
+        let mut storage = state.storage.lock().map_err(|e| e.to_string())?;
         storage.save_settings(settings)?;
     }
 

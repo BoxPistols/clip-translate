@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef } from "react";
 import { invoke } from "../lib/tauri";
-import type { TranslationState } from "../types";
+import type { TranslationEntry, TranslationState } from "../types";
 
 const DEBOUNCE_MS = 400;
 
@@ -16,6 +16,26 @@ export function useTranslation() {
   const [autoCopied, setAutoCopied] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const generation = useRef(0);
+
+  const cancelPending = useCallback(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    return ++generation.current;
+  }, []);
+
+  const restoreHistory = useCallback((entry: TranslationEntry) => {
+    cancelPending();
+    setAutoCopied(false);
+    setState({
+      sourceText: entry.source_text,
+      targetText: entry.target_text,
+      sourceLang: entry.source_lang,
+      targetLang: entry.target_lang,
+      isLoading: false,
+      error: null,
+    });
+  }, [cancelPending]);
+
   /** Copy text using Rust-side arboard (direct macOS clipboard access) */
   const copyViaRust = useCallback(async (text: string): Promise<boolean> => {
     try {
@@ -28,11 +48,14 @@ export function useTranslation() {
   }, []);
 
   const translate = useCallback(async (text: string, autoCopy = true) => {
+    const current = cancelPending();
     if (!text.trim()) {
+      setAutoCopied(false);
       setState((prev) => ({
         ...prev,
         sourceText: text,
         targetText: "",
+        isLoading: false,
         error: null,
       }));
       return;
@@ -43,6 +66,7 @@ export function useTranslation() {
 
     try {
       const detectedLang = await invoke<string>("detect_language", { text });
+      if (generation.current !== current) return;
       const sourceLang = detectedLang as "en" | "ja";
       const targetLang = sourceLang === "en" ? "ja" : "en";
 
@@ -54,6 +78,7 @@ export function useTranslation() {
         targetLang,
       });
 
+      if (generation.current !== current) return;
       setState((prev) => ({
         ...prev,
         targetText: result,
@@ -73,26 +98,25 @@ export function useTranslation() {
         }
       }
     } catch (err) {
+      if (generation.current !== current) return;
       setState((prev) => ({
         ...prev,
         isLoading: false,
         error: err instanceof Error ? err.message : String(err),
       }));
     }
-  }, [copyViaRust]);
+  }, [copyViaRust, cancelPending]);
 
   const translateDebounced = useCallback(
     (text: string) => {
       setState((prev) => ({ ...prev, sourceText: text }));
 
-      if (debounceRef.current) {
-        clearTimeout(debounceRef.current);
-      }
+      cancelPending();
       debounceRef.current = setTimeout(() => {
         translate(text, false);
       }, DEBOUNCE_MS);
     },
-    [translate]
+    [translate, cancelPending]
   );
 
   /** Manual copy button */
@@ -110,6 +134,7 @@ export function useTranslation() {
   const reverseTranslate = useCallback(async () => {
     if (!state.targetText) return;
 
+    const current = cancelPending();
     const newSource = state.targetText;
 
     setState((prev) => ({
@@ -130,6 +155,7 @@ export function useTranslation() {
         targetLang: state.sourceLang,
       });
 
+      if (generation.current !== current) return;
       setState((prev) => ({
         ...prev,
         targetText: result,
@@ -142,15 +168,17 @@ export function useTranslation() {
         if (ok) setAutoCopied(true);
       }
     } catch (err) {
+      if (generation.current !== current) return;
       setState((prev) => ({
         ...prev,
         isLoading: false,
         error: err instanceof Error ? err.message : String(err),
       }));
     }
-  }, [state.targetText, state.sourceLang, state.targetLang, copyViaRust]);
+  }, [state.targetText, state.sourceLang, state.targetLang, copyViaRust, cancelPending]);
 
   const clear = useCallback(() => {
+    cancelPending();
     setState({
       sourceText: "",
       targetText: "",
@@ -160,7 +188,7 @@ export function useTranslation() {
       error: null,
     });
     setAutoCopied(false);
-  }, []);
+  }, [cancelPending]);
 
   /** Allow direct editing of target text (for tweaking translations) */
   const setTargetText = useCallback((text: string) => {
@@ -172,6 +200,7 @@ export function useTranslation() {
     autoCopied,
     translate,
     translateDebounced,
+    restoreHistory,
     copyTarget,
     reverseTranslate,
     clear,

@@ -8,6 +8,11 @@ export interface TranslationEntry {
 }
 
 export interface AppSettings {
+  provider: "deepl" | "openai" | "deftrouter";
+  openai_api_key: string;
+  openai_model: string;
+  deftrouter_api_key: string;
+  deftrouter_model: string;
   deepl_api_key: string;
   auto_copy: boolean;
   shortcut: string;

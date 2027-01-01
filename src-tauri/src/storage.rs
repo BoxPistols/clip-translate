@@ -39,8 +39,22 @@ impl TranslationEntry {
 
 // ─── App Settings ────────────────────────────────────────────────────────────
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Provider {
+    DeepL,
+    OpenAI,
+    Deftrouter,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AppSettings {
+    pub provider: Provider,
+    pub openai_api_key: String,
+    pub openai_model: String,
+    pub deftrouter_api_key: String,
+    pub deftrouter_model: String,
     pub deepl_api_key: String,
     pub auto_copy: bool,
     pub shortcut: String,
@@ -49,10 +63,30 @@ pub struct AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
+            provider: Provider::DeepL,
+            openai_api_key: String::new(),
+            openai_model: "gpt-5.4-mini".into(),
+            deftrouter_api_key: String::new(),
+            deftrouter_model: "openai-gpt-5-4-mini".into(),
             deepl_api_key: String::new(),
             auto_copy: true,
             shortcut: "Shift+Alt+T".to_string(),
         }
+    }
+}
+
+impl AppSettings {
+    // The last thing copied before using the shortcut could be a setup key.
+    pub fn is_configured_key(&self, text: &str) -> bool {
+        let value = text.trim();
+        !value.is_empty()
+            && [
+                &self.deepl_api_key,
+                &self.openai_api_key,
+                &self.deftrouter_api_key,
+            ]
+            .iter()
+            .any(|key| value == key.trim())
     }
 }
 
@@ -75,7 +109,10 @@ impl Default for StoreData {
 
 // ─── Storage Manager ─────────────────────────────────────────────────────────
 
+#[derive(Default)]
 pub struct Storage {
+    openai_api_key: String,
+    deftrouter_api_key: String,
     file_path: PathBuf,
 }
 
@@ -89,6 +126,7 @@ impl Storage {
 
         Self {
             file_path: data_dir.join("store.json"),
+            ..Default::default()
         }
     }
 
@@ -176,12 +214,58 @@ impl Storage {
             }
         }
 
+        settings.openai_api_key = self.openai_api_key.clone();
+        settings.deftrouter_api_key = self.deftrouter_api_key.clone();
         settings
     }
 
-    pub fn save_settings(&self, settings: AppSettings) -> Result<(), String> {
+    pub fn save_settings(&mut self, mut settings: AppSettings) -> Result<(), String> {
+        // Keep chat credentials in memory. A failed write must not change the active keys.
+        let direct = std::mem::take(&mut settings.openai_api_key);
+        let gateway = std::mem::take(&mut settings.deftrouter_api_key);
         let mut store = self.read_store();
         store.settings = settings;
-        self.write_store(&store)
+        self.write_store(&store)?;
+        self.openai_api_key = direct;
+        self.deftrouter_api_key = gateway;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upgrades_deepl_settings_without_persisting_chat_keys() {
+        let path = std::env::temp_dir().join(format!("clip-{}.json", Uuid::new_v4()));
+        fs::write(&path, r#"{"history":[],"settings":{"deepl_api_key":"old","shortcut":"Shift+Alt+T","auto_copy":false}}"#).unwrap();
+        let mut store = Storage {
+            file_path: path.clone(),
+            ..Default::default()
+        };
+        let mut settings = store.get_settings();
+        assert_eq!(settings.provider, Provider::DeepL);
+        assert_eq!(settings.deepl_api_key, "old");
+        assert!(!settings.auto_copy);
+        settings.provider = Provider::OpenAI;
+        settings.openai_api_key = "temporary-direct".into();
+        settings.deftrouter_api_key = "temporary-gateway".into();
+        assert!(settings.is_configured_key(" temporary-direct\n"));
+        assert!(settings.is_configured_key("temporary-gateway"));
+        assert!(settings.is_configured_key("old"));
+        assert!(!settings.is_configured_key("Translate this"));
+        store.save_settings(settings).unwrap();
+        assert_eq!(store.get_settings().openai_api_key, "temporary-direct");
+        assert!(!fs::read_to_string(&path).unwrap().contains("temporary-"));
+        let reopened = Storage {
+            file_path: path.clone(),
+            ..Default::default()
+        }
+        .get_settings();
+        assert_eq!(reopened.provider, Provider::OpenAI);
+        assert!(reopened.openai_api_key.is_empty());
+        assert!(reopened.deftrouter_api_key.is_empty());
+        fs::remove_file(path).unwrap();
     }
 }
