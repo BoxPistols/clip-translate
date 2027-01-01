@@ -1,6 +1,7 @@
 mod commands;
 mod deepl;
 mod detect;
+mod openai;
 mod storage;
 
 use commands::AppState;

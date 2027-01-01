@@ -23,7 +23,7 @@ macOS 常駐型の翻訳アプリ。グローバルショートカットでウ�
 | フレームワーク | Tauri v2 + Rust |
 | フロントエンド | React 18 + TypeScript + Vite |
 | スタイル | Tailwind CSS 3 |
-| 翻訳 API | DeepL API (Free / Pro) |
+| 翻訳 API | DeepL API (Free / Pro)、OpenAI Chat Completions、Deftrouter |
 | ストレージ | JSON ファイル (`~/Library/Application Support/com.cliptranslate.app/store.json`) |
 
 ## 前提条件
@@ -159,7 +159,7 @@ open src-tauri/target/release/bundle/macos/
 1. アプリを起動するとメニューバーにアイコンが表示されます
 2. `Shift+Alt+T` でウィンドウを表示
 3. 右上の歯車アイコン（⚙）から設定を開く
-4. [DeepL API キー](https://www.deepl.com/ja/your-account/keys) を入力して保存
+4. 翻訳サービスを選び、対応する API キーを入力して保存（初期設定は DeepL）
 5. テキストをコピーして `Shift+Alt+T` で翻訳
 
 > DeepL Free プランでは月間50万文字まで無料で翻訳できます。設定画面で現在の使用量を確認できます。
@@ -198,15 +198,21 @@ open src-tauri/target/release/bundle/macos/
 | ウィンドウ外をクリック | ウィンドウを自動的に非表示 |
 | ヘッダー部分をドラッグ | ウィンドウを移動 |
 
+### OpenAI で翻訳する
+
+設定の「翻訳サービス」で OpenAI を選び、Chat Completions 対応のモデル ID と OpenAI の API キーを入力します。Deftrouter 経由で利用する場合は、Deftrouter を選び、そちらで発行したキーとモデル ID を入力してください。キーはサービス間で共有されません。どちらのキーもアプリを終了すると消えるため、起動のたびに入力してください。DeepL に戻すには、設定で DeepL を選んで保存します。
+
+ショートカットで読み取ったクリップボードの内容、編集した原文（入力が 400 ミリ秒止まるたび）、逆翻訳する文章が選択先に送られます。トークン数に応じて料金がかかるため、利用額は各サービスの管理画面で確認してください。設定後は、キーがクリップボードに残っていないことを確認してから翻訳してください。
+
 ### 履歴パネル
 
-翻訳履歴は最大100件、90日間保持されます。キーワード検索で過去の翻訳を素早く見つけられます。一致するテキスト部分は黄色でハイライト表示されます。
+履歴を開くと保存済みの訳文が表示され、原文は再送されません。翻訳履歴は最大100件、90日間保持されます。キーワード検索で過去の翻訳を素早く見つけられます。一致するテキスト部分は黄色でハイライト表示されます。
 
 ### 設定画面
 
 | 項目 | 説明 |
 |------|------|
-| DeepL API キー | 翻訳に使用する DeepL API キーを設定 |
+| 翻訳サービス | サービスごとの API キーを設定。OpenAI と Deftrouter はモデル ID も指定可能 |
 | ショートカットキー | グローバルショートカットを変更 |
 | 自動コピー | 翻訳結果を自動でクリップボードにコピーするか |
 | API 使用量 | DeepL API の使用文字数・上限・残り文字数をリアルタイム表示 |
@@ -221,7 +227,7 @@ open src-tauri/target/release/bundle/macos/
 
 ## 設定ファイル
 
-アプリの設定と翻訳履歴は以下に保存されます：
+DeepL のキーを含む設定と翻訳履歴は以下に保存されます（OpenAI と Deftrouter のキーを除く）：
 
 ```
 ~/Library/Application Support/com.cliptranslate.app/store.json

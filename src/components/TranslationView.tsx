@@ -132,7 +132,7 @@ export default function TranslationView({
           ) : isLoading ? (
             <div className="flex items-center gap-2 text-gray-400">
               <div className="w-4 h-4 border-2 border-gray-300 border-t-blue-500 rounded-full animate-spin" />
-              <span className="text-xs">DeepL APIに問い合わせ中...</span>
+              <span className="text-xs">翻訳中...</span>
             </div>
           ) : targetText ? (
             <p className="whitespace-pre-wrap">{targetText}</p>

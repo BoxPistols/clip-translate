@@ -18,6 +18,7 @@ export default function App() {
     autoCopied,
     translate,
     translateDebounced,
+    restoreHistory,
     copyTarget,
     reverseTranslate,
     clear,
@@ -85,9 +86,9 @@ export default function App() {
   }, [copyTarget]);
 
   const handleHistorySelect = useCallback((entry: TranslationEntry) => {
-    translate(entry.source_text, false);
+    restoreHistory(entry);
     history.toggle();
-  }, [translate, history]);
+  }, [restoreHistory, history]);
 
   const handleSourceEdit = useCallback((text: string) => {
     translateDebounced(text);
@@ -249,7 +250,7 @@ export default function App() {
                   border border-blue-100/60 dark:border-blue-500/10
                   px-2.5 py-2 min-h-[60px] flex items-center gap-1.5">
                   <div className="w-3 h-3 border-[1.5px] border-gray-300 dark:border-gray-600 border-t-blue-500 rounded-full animate-spin" />
-                  <span className="text-[10px] text-gray-400 dark:text-gray-500">DeepL API...</span>
+                  <span className="text-[10px] text-gray-400 dark:text-gray-500">翻訳中...</span>
                 </div>
               ) : (
                 <textarea
